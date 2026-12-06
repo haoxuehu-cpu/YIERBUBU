@@ -1,0 +1,87 @@
+name: Build macOS Installer (Apple Silicon)
+
+on:
+  # 手动触发：Actions 页面点 “Run workflow” 即可出包
+  workflow_dispatch:
+  # 推送到 main 分支时自动出包
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+
+# 仅作为 CI 构建产物（artifact）留存，不发布 GitHub Release
+permissions:
+  contents: read
+
+jobs:
+  build-macos-aarch64:
+    name: Build macOS app + DMG (aarch64 / Apple Silicon)
+    # macos-14 为 GitHub 托管的 Apple Silicon (arm64) 构建机，原生编译 M1/M2/M3/M4
+    runs-on: macos-14
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build macOS app and DMG (arm64)
+        # Tauri CLI 会自动合并 src-tauri/tauri.macos.conf.json
+        # （identifier、托盘图标、icns、app+dmg 目标、ad-hoc 签名）。
+        # 在 arm64 构建机上默认产出当前原生架构 aarch64 产物。
+        run: npm run tauri:build
+
+      - name: Collect macOS artifacts and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="src-tauri/target"
+          mkdir -p release-assets
+
+          DMG="$(find "$ROOT" -path '*/bundle/dmg/*.dmg' | sort | head -n 1 || true)"
+          APP="$(find "$ROOT" -type d -path '*/bundle/macos/*.app' | sort | head -n 1 || true)"
+
+          echo "DMG=${DMG:-}"
+          echo "APP=${APP:-}"
+
+          if [[ -z "${DMG:-}" && -z "${APP:-}" ]]; then
+            echo "::error::未找到 .dmg 或 .app 产物，请检查 tauri:build 日志。"
+            exit 1
+          fi
+
+          if [[ -n "${DMG:-}" ]]; then
+            cp "$DMG" "release-assets/$(basename "$DMG")"
+          fi
+          if [[ -n "${APP:-}" ]]; then
+            cp -R "$APP" "release-assets/$(basename "$APP")"
+          fi
+
+          if ls release-assets/*.dmg >/dev/null 2>&1; then
+            (cd release-assets && shasum -a 256 *.dmg | tee SHA256SUMS.txt)
+          fi
+
+          echo "--- release-assets 内容 ---"
+          ls -la release-assets
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yierbubu-macos-aarch64
+          path: release-assets/*
+          retention-days: 14
