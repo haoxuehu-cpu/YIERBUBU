@@ -3,7 +3,10 @@ on:
   workflow_dispatch:
 jobs:
   probe:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     steps:
-      - name: echo probe
-        run: echo "probe ok"
+      - name: arch and os
+        run: |
+          echo "arch=$(uname -m)"
+          sw_vers
+          uname -a
