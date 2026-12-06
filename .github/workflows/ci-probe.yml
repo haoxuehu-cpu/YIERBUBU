@@ -1,0 +1,9 @@
+name: CI Probe
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: echo probe
+        run: echo "probe ok"
